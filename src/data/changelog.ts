@@ -24,7 +24,7 @@ export type Release = {
 export const CHANGELOG: Release[] = [
   {
     version: "0.24.0",
-    date: "2026-12-04",
+    date: "2026-12-05",
     summary: "Tus equipos en el portal y el detalle de los pagos de cuentas Sencillito.",
     changes: [
       {
