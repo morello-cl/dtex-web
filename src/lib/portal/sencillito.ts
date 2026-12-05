@@ -156,8 +156,10 @@ export function intentView(i: Intent): { tone: "ok" | "test" | "error" | "wait";
   return { tone: "wait", title: "Estamos confirmando tu pago", note: "Puede tardar unos minutos. Vuelve a consultar en un momento." };
 }
 
+export const EXPIRED_ERROR = "El pago venció. Vuelve a elegir el medio.";
+
 export function topUpError(e: unknown): string {
-  if (e instanceof PortalApiError && e.status === 409 && e.code === "INTENT_NOT_PAYABLE") return "El pago venció. Vuelve a elegir el medio.";
+  if (e instanceof PortalApiError && e.status === 409 && e.code === "INTENT_NOT_PAYABLE") return EXPIRED_ERROR;
   if (e instanceof PortalApiError && e.status === 400 && e.code === "VALIDATION_ERROR")
     return `El monto debe estar entre ${formatClp(MIN_TOP_UP)} y ${formatClp(MAX_TOP_UP)}.`;
   return "No pudimos iniciar el pago. Intenta de nuevo en unos minutos.";
