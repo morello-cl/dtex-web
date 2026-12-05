@@ -6,10 +6,11 @@ import MufinLogo from "@/components/portal/MufinLogo";
 import { logoutAction } from "@/lib/portal/actions";
 
 export const NAV = [
-  // Trazos de 24×24 al estilo Lucide: casa, recibo, billetes.
+  // Trazos de 24×24 al estilo Lucide: casa, recibo, billetes, terminal de pago.
   { href: "/portal", label: "Inicio", icon: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
   { href: "/portal/ventas", label: "Ventas", icon: "M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3" },
   { href: "/portal/abonos", label: "Abonos", icon: "M2 7h20v10H2zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M6 10v4M18 10v4" },
+  { href: "/portal/equipos", label: "Equipos", icon: "M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM9 5h6v5H9zM9 14h.01M12 14h.01M15 14h.01M9 17h.01M12 17h.01M15 17h.01" },
 ] as const;
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mufin-700";
