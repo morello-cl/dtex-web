@@ -204,6 +204,12 @@ export default function SalePanel({ v, error, close }: { v: SaleView | null; err
             </div>
           </Section>
 
+          {v.sencillito && (
+            <Section title="Pago de cuenta Sencillito">
+              <Rows rows={v.sencillito} />
+            </Section>
+          )}
+
           {v.payment.length > 0 && (
             <Section title="Pago">
               <Rows rows={v.payment} />
