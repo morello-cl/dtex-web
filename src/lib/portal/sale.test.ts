@@ -99,3 +99,26 @@ test("detalle: desglose documento + propina, datos de la venta y etapas del SII"
   s.document.sii = { status: "rejected", track_id: "2", sent_at: "2026-11-13T14:40:00-03:00", message: "Error" };
   assert.deepEqual(buildSale(s).sii?.steps.map((x) => x.state), ["done", "done", "warn"]);
 });
+
+test("pago de cuenta Sencillito: desglose deuda, comisión e IVA; si no suma o es inválido, se oculta", () => {
+  const s = sale();
+  assert.equal(buildSale(s).sencillito, null);
+  s.sencillito = { debt: 9500, fee: 420, fee_tax: 80 };
+  assert.deepEqual(buildSale(s).sencillito, [
+    { label: "Monto de la cuenta", value: "$9.500" },
+    { label: "Comisión", value: "$420" },
+    { label: "IVA de la comisión", value: "$80" },
+    { label: "Total pagado", value: "$10.000", strong: true },
+  ]);
+  s.sencillito = { debt: 9500, fee: 420, fee_tax: 81 };
+  assert.equal(buildSale(s).sencillito, null);
+  s.sencillito = { debt: "9500", fee: 420, fee_tax: 80 } as never;
+  assert.equal(buildSale(s).sencillito, null);
+});
+
+test("getSale: un desglose Sencillito con forma rara no manda a mantención", async (t) => {
+  const body = { ...sale(), sencillito: { debt: null } };
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: false, message: null, data: body }), { status: 200 }));
+  const s = await getSale("jwt", "u1");
+  assert.equal(buildSale(s!).sencillito, null);
+});

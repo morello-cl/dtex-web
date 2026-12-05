@@ -301,6 +301,24 @@ la venta es de otro comercio.
   `/portal/ventas/{uuid}/xml` haciendo de proxy con la sesión: al navegador no
   llega una URL firmada de Spaces. El botón aparece solo con `xml_available`.
 
+- `sencillito`: aprobado por Marco (2026-11-30). Es el desglose de un pago de cuenta Sencillito pagado con tarjeta (v8.21.0).
+
+```jsonc
+  "sencillito": null | { "debt": A, "fee": A, "fee_tax": A }
+```
+
+  - `debt` es lo que se abona al comercio (`senc_transaccion.monto`).
+  - `fee` + `fee_tax` es lo cobrado de más (`cargos`, que trae el IVA incluido):
+    `fee = round(cargos / 1,19)` y `fee_tax = cargos − fee`. Es el mismo redondeo
+    que la liquidación, así que coincide peso a peso con el abono.
+  - `debt + fee + fee_tax = document.amounts.total`. Si no suma, el campo sale
+    null y tomahawk deja un warn: el portal nunca recibe un desglose que no suma.
+  - Es null si la venta no es un pago de cuenta enlazado
+    (`dtes.sencillito_mufin_trx_id`) o si todavía faltan los `cargos`.
+  - La tabla de ventas (§3, §7) no cambia: el total sigue siendo el total pagado.
+  - Salida coordinada: el campo se publica en prod al mismo tiempo que la
+    validación del portal, o después de ella.
+
 ## 7. Ventas del mes
 
 Pedido por el portal (2026-11-20), aprobado por Marco y publicado por tomahawk
@@ -334,3 +352,99 @@ con una fila por día; cada día abre su vista diaria (§3).
   2026-11-20 se aceptan de `2024-11` a `2026-11`, y `2024-10` responde 400.
 - Sin listado de ventas: el detalle de cada venta sigue en el día (§3), así el
   mes no necesita cursor ni paginar en el servidor.
+
+## 8. Saldo Punto Sencillito
+
+Diseño: `docs/superpowers/specs/2026-11-25-portal-kushki-design.md`.
+Estado: aprobado por Marco (2026-11-25), en construcción en tomahawk (después
+de v8.19.0). Todas las rutas usan el header `x-token-dtex`.
+
+| Método y ruta | Body / query | Éxito | Errores |
+|---|---|---|---|
+| `GET /api/portal/v1/sencillito/balance` | — | 200 Balance | 404 `NOT_FOUND` (el comercio no tiene Sencillito) |
+| `GET /api/portal/v1/sencillito/movements` | `from`, `to` (Day), `limit` (1-100, def. 50), `cursor` | 200 Movements | 400 `INVALID_DATE` / `INVALID_RANGE` |
+| `GET /api/portal/v1/payment_methods` | `purpose=sencillito_top_up`, `amount` | 200 Methods | 400 `VALIDATION_ERROR` |
+| `POST /api/portal/v1/sencillito/top_ups` | `{ amount, idempotency_key }` | 201 Intent (200 si el `idempotency_key` ya existía) | 400 `VALIDATION_ERROR`, 404 `NOT_FOUND` |
+| `POST /api/portal/v1/payment_intents/{uuid}/checkout` | `{ method }` | 200 Checkout | 400 `VALIDATION_ERROR`, 404 `NOT_FOUND`, 409 `INTENT_NOT_PAYABLE` |
+| `GET /api/portal/v1/payment_intents/{uuid}` | — | 200 Intent | 404 `NOT_FOUND` |
+
+```jsonc
+// Balance: available = credit_line − debt; balance_in_favor = max(0, −debt)
+{ "credit_line": A, "debt": A, "available": A, "balance_in_favor": A }
+// Movements
+{ "items": [ { "id": W, "type": W, "amount": A, "sign": 1 | -1, "balance_before": A, "balance_after": A,
+               "created_at": ISO, "reference": W | null } ], "next_cursor": W | null }
+// Methods
+{ "amount": A, "methods": [ { "method": "debit" | "credit" | "apple_pay" | "transfer" | "mercadopago", "surcharge": A, "total_amount": A } ] }
+// Intent
+{ "uuid": W, "purpose": "sencillito_top_up", "amount": A, "method": W | null, "surcharge": A | null, "total_amount": A | null,
+  "status": "created" | "pending" | "approved" | "declined" | "expired",
+  "environment": "uat" | "prod", "credited": bool, "credited_at": ISO | null, "created_at": ISO, "expires_at": ISO }
+// Checkout
+{ "uuid": W, "method": W, "amount": A, "surcharge": A, "total_amount": A, "checkout_url": W }
+```
+
+### Reglas
+
+- Retorno: tomahawk arma `redirectURL` = `<PORTAL_PAY_RETURN_BASE>/saldo/pago/{uuid}`,
+  con la base según el ambiente (prod: `https://dtex.cl/portal`). La web no la
+  envía, para que nadie pueda redirigir a otro dominio después de pagar.
+- El recargo lo calcula siempre tomahawk (`KUSHKI_ONLINE_SURCHARGES`, por medio:
+  porcentaje y fijo; por ahora con valores de ejemplo). El checkout recalcula con
+  el mismo valor. `total_amount = amount + recargo`, redondeado a peso. La web
+  solo lo muestra.
+- `amount`: entero JSON en CLP, entre 10.000 y 5.000.000. Fuera de rango, 400
+  `{ error: true, message: "VALIDATION_ERROR", data: { field: "amount", min: 10000, max: 5000000 } }`.
+- `idempotency_key`: un uuid que genera la web por cada intento de carga.
+  Repetirlo devuelve el mismo intent (el doble clic es seguro).
+- El comercio paga `amount + recargo` y se le acredita `amount`.
+- `mercadopago` es un medio más (Checkout Pro), con recargo de 3,5% + IVA (Marco, 2026-11-30). Su `checkout_url` es de
+  `mercadopago.cl` o `mercadopago.com`, y los cuatro medios Kushki son de
+  `kushkipagos.com`. La web rechaza una URL que no corresponda al medio.
+  `payment_methods` lista solo los medios habilitados, y la web los muestra en
+  ese orden. El webhook de Mercado Pago confirma el mismo intent, con la misma
+  regla de `environment` (credenciales de prueba → no acredita).
+- Un intent `approved` con `environment: "uat"` tiene siempre `credited: false`.
+  Se muestra como «pago de prueba, no acredita». Solo acredita `environment:
+  "prod"` con la firma del secreto de prod, y una sola vez.
+- El intent vence (`expires_at`) a los 30 minutos sin pagar. Después, el checkout
+  responde 409 `INTENT_NOT_PAYABLE` y hay que crear otro.
+- Movements es la cartola del ledger (`senc_movimiento`), del más nuevo al más
+  viejo. Una carga acreditada aparece como `deposito_comercio` y, si había crédito
+  de bienvenida, también como `credito_bienvenida_descuento`.
+- Webhook de Kushki (lo llama Kushki, no la web): `POST
+  /api/dtex/payments/kushki/v1/webhooks`. Exige `X-Kushki-Signature` y rechaza la
+  firma simple. Es idempotente y acredita una sola vez.
+
+## 9. Equipos
+
+Aprobado por Marco (2026-11-30). Etapa 1: solo lectura.
+
+`GET /api/portal/v1/equipment`, con el header `x-token-dtex`. Devuelve solo los
+equipos del comercio de la sesión.
+
+```jsonc
+{ "items": [{
+    "uuid",                       // equipments.uuid
+    "tid",                        // el que imprime la boleta; mismo valor que §6 equipment.tid
+    "serial", "brand", "model",   // brand y model son null si no están informados
+    "name": null | "Caja 1",
+    "status": "active" | "inactive",
+    "activated_at": "<ISO>" | null,
+    "app_version": "6.26.0" | null,
+    "branch": { "uuid", "name" },
+    "settings": { "extended_session", "session_max_hours", "cash_count",
+                  "blind_cash_count", "cash_float_required" } // cada uno es null si el equipo no lo informó
+  }] }
+```
+
+### Reglas
+
+- Orden: primero los activos, y después por `name` o `tid`. Sin paginación: un
+  comercio tiene a lo sumo unas decenas de equipos.
+- No aparecen los equipos dados de baja ni los de prueba.
+- No se entregan: id interno, IMEI, chip y teléfono, ubicación GPS, contadores,
+  credenciales SII ni token push.
+- `session_max_hours`: 0 significa sin límite.
+- Última conexión: tomahawk no la registra hoy, así que no se incluye. Si se
+  quiere, es un cambio aparte.
