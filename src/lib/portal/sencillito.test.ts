@@ -136,7 +136,7 @@ test("intentView", () => {
 });
 
 test("topUpError", () => {
-  assert.equal(topUpError(new PortalApiError("INTENT_NOT_PAYABLE", 409)), "El pago venció. Vuelve a elegir el medio.");
+  assert.equal(topUpError(new PortalApiError("INTENT_NOT_PAYABLE", 409)), "Este pago ya no se puede usar. Vuelve a elegir el medio de pago.");
   assert.equal(topUpError(new PortalApiError("VALIDATION_ERROR", 400, { field: "amount", min: 10000, max: 5000000 })), "El monto debe estar entre $10.000 y $5.000.000.");
   assert.equal(topUpError(new Error("x")), "No pudimos iniciar el pago. Intenta de nuevo en unos minutos.");
 });
@@ -155,5 +155,24 @@ test("startTopUp: crea con la clave recibida, pide checkout y valida el host", a
   assert.deepEqual(await startTopUp("j", 20000, "debit", "k-7"), { error: "No pudimos iniciar el pago. Intenta de nuevo en unos minutos." });
 
   f.mock.mockImplementation(async (u: unknown) => (String(u).endsWith("/top_ups") ? ok(intent({ status: "created" }), 201)() : fail(409, "INTENT_NOT_PAYABLE")()));
-  assert.deepEqual(await startTopUp("j", 20000, "debit", "k-7"), { error: "El pago venció. Vuelve a elegir el medio." });
+  assert.deepEqual(await startTopUp("j", 20000, "debit", "k-7"), { error: "Este pago ya no se puede usar. Vuelve a elegir el medio de pago." });
+});
+
+test("revisión: aprobado sin acreditar no dice que se acreditó", () => {
+  const v = intentView(intent({ credited: false, credited_at: null }));
+  assert.equal(v.tone, "wait");
+  assert.equal(v.title, "Pago aprobado");
+  assert.equal(v.note, "Estamos acreditando tu saldo. Vuelve a consultar en un momento.");
+});
+
+test("revisión: parseAmount no confunde puntos decimales con miles", () => {
+  for (const raw of ["50000.00", "1.0000", "20.00", ".20000", "20..000"]) assert.deepEqual(parseAmount(raw), { error: "Ingresa un monto en pesos, sin decimales." });
+  assert.deepEqual(parseAmount("1.500.000"), { amount: 1500000 });
+});
+
+test("revisión: intent de otro propósito y fechas inválidas → NETWORK", async (t) => {
+  const f = t.mock.method(globalThis, "fetch", ok(intent({ purpose: "monthly_fee" })));
+  await assert.rejects(getIntent("j", "i-1"), (e) => e instanceof PortalApiError && e.code === "NETWORK");
+  f.mock.mockImplementation(ok({ items: [{ ...mov, created_at: "ayer" }], next_cursor: null }));
+  await assert.rejects(getMovements("j"), (e) => e instanceof PortalApiError && e.code === "NETWORK");
 });

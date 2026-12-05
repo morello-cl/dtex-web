@@ -52,3 +52,8 @@ test("getEquipment: válido; forma inválida → 502; settings vacío se tolera"
   f.mock.mockImplementation(ok({ items: [{ ...eq(), settings: null }] }));
   assert.equal(buildEquipment(await getEquipment("jwt"))[0].settings.every((r) => r.value === "Sin dato"), true);
 });
+
+test("revisión: activated_at inválida → 502", async (t) => {
+  t.mock.method(globalThis, "fetch", ok({ items: [eq({ activated_at: "nunca" })] }));
+  await assert.rejects(getEquipment("jwt"), { status: 502 });
+});

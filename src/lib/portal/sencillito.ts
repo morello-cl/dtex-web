@@ -40,6 +40,7 @@ const STATUSES: Status[] = ["created", "pending", "approved", "declined", "expir
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const str = (v: unknown): v is string => typeof v === "string";
 const optNum = (v: unknown) => v === null || num(v);
+const date = (v: unknown) => str(v) && !Number.isNaN(Date.parse(v));
 const isMethod = (v: unknown): v is Method => str(v) && Object.hasOwn(METHOD_LABEL, v);
 const malformed = () => new PortalApiError("NETWORK", 502);
 const auth = (jwt: string) => ({ "x-token-dtex": jwt });
@@ -63,7 +64,7 @@ export async function getMovements(jwt: string, cursor?: string): Promise<Moveme
     (m.next_cursor === null || str(m.next_cursor)) &&
     m.items.every(
       (i) =>
-        str(i?.id) && str(i.type) && [i.amount, i.balance_before, i.balance_after].every(num) && (i.sign === 1 || i.sign === -1) && str(i.created_at) && (i.reference === null || str(i.reference)),
+        str(i?.id) && str(i.type) && [i.amount, i.balance_before, i.balance_after].every(num) && (i.sign === 1 || i.sign === -1) && date(i.created_at) && (i.reference === null || str(i.reference)),
     );
   if (!ok) throw malformed();
   return m;
@@ -92,6 +93,7 @@ export async function getIntent(jwt: string, uuid: string): Promise<Intent> {
   const i = await get<Intent>(jwt, `/api/portal/v1/payment_intents/${encodeURIComponent(uuid)}`);
   const ok =
     str(i?.uuid) &&
+    i.purpose === "sencillito_top_up" &&
     num(i.amount) &&
     (i.method === null || isMethod(i.method)) &&
     optNum(i.surcharge) &&
@@ -118,9 +120,10 @@ export function isCheckoutUrl(url: string, method: Method): boolean {
 
 export function parseAmount(raw: string | string[] | undefined): { amount: number } | { error: string } | null {
   if (raw === undefined || raw === "") return null;
-  const clean = typeof raw === "string" ? raw.trim().replace(/\./g, "") : "";
-  if (!/^\d+$/.test(clean)) return { error: "Ingresa un monto en pesos, sin decimales." };
-  const amount = Number(clean);
+  const t = typeof raw === "string" ? raw.trim() : "";
+  // Puntos solo como separador de miles: "50000.00" no puede leerse como 5.000.000.
+  if (!/^(\d+|\d{1,3}(\.\d{3})+)$/.test(t)) return { error: "Ingresa un monto en pesos, sin decimales." };
+  const amount = Number(t.replace(/\./g, ""));
   if (amount < MIN_TOP_UP) return { error: `El monto mínimo es ${formatClp(MIN_TOP_UP)}.` };
   if (amount > MAX_TOP_UP) return { error: `El monto máximo es ${formatClp(MAX_TOP_UP)}.` };
   return { amount };
@@ -149,6 +152,7 @@ export function movementLabel(type: string): string {
 export function intentView(i: Intent): { tone: "ok" | "test" | "error" | "wait"; title: string; note: string } {
   if (i.status === "approved") {
     if (i.environment !== "prod") return { tone: "test", title: "Pago de prueba", note: "Pago de prueba: no se acreditó saldo." };
+    if (!i.credited) return { tone: "wait", title: "Pago aprobado", note: "Estamos acreditando tu saldo. Vuelve a consultar en un momento." };
     return { tone: "ok", title: "Carga aprobada", note: `Se acreditaron ${formatClp(i.amount)} a tu saldo.` };
   }
   if (i.status === "declined") return { tone: "error", title: "Pago rechazado", note: "No se hizo ningún cargo. Puedes intentarlo de nuevo con otro medio." };
@@ -156,7 +160,8 @@ export function intentView(i: Intent): { tone: "ok" | "test" | "error" | "wait";
   return { tone: "wait", title: "Estamos confirmando tu pago", note: "Puede tardar unos minutos. Vuelve a consultar en un momento." };
 }
 
-export const EXPIRED_ERROR = "El pago venció. Vuelve a elegir el medio.";
+// También cubre un intento ya pagado al que se vuelve con «atrás»: tomahawk responde el mismo 409.
+export const EXPIRED_ERROR = "Este pago ya no se puede usar. Vuelve a elegir el medio de pago.";
 
 export function topUpError(e: unknown): string {
   if (e instanceof PortalApiError && e.status === 409 && e.code === "INTENT_NOT_PAYABLE") return EXPIRED_ERROR;

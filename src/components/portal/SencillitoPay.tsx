@@ -35,7 +35,7 @@ export default function SencillitoPay({ amount, idempotencyKey, options }: { amo
       <button type="submit" disabled={pending} className={`w-full rounded-xl bg-mufin-700 px-4 py-3 font-semibold text-white disabled:opacity-50 sm:w-auto ${focus}`}>
         {pending ? "Abriendo el pago…" : "Pagar"}
       </button>
-      <p className="text-xs text-muted">Apple Pay funciona en Safari, en dispositivos Apple.</p>
+      {options.some((o) => o.method === "apple_pay") && <p className="text-xs text-muted">Apple Pay funciona en Safari, en dispositivos Apple.</p>}
     </form>
   );
 }

@@ -42,7 +42,7 @@ export function AmountForm({ value, error }: { value: string; error: string | nu
           autoComplete="off"
           defaultValue={value}
           placeholder="20.000"
-          aria-describedby="monto-ayuda"
+          aria-describedby={error ? "monto-ayuda monto-error" : "monto-ayuda"}
           aria-invalid={error ? true : undefined}
           className={`min-w-0 flex-1 rounded-xl border border-mufin-border px-3 py-2.5 text-base tabular-nums ${focus}`}
         />
@@ -54,7 +54,7 @@ export function AmountForm({ value, error }: { value: string; error: string | nu
         Mínimo {formatClp(MIN_TOP_UP)}, máximo {formatClp(MAX_TOP_UP)}. El recargo del medio de pago se suma al monto; a tu saldo se abona el monto completo.
       </p>
       {error && (
-        <p role="alert" className="text-sm text-warn-700">
+        <p id="monto-error" role="alert" className="text-sm text-warn-700">
           {error}
         </p>
       )}

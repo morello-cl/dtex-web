@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireMe, SESSION_COOKIE } from "./session";
 import { EXPIRED_ERROR, kushkiAllowed, METHOD_LABEL, type Method, parseAmount, startTopUp } from "./sencillito";
 
-// key: clave nueva cuando el intento venció; con la misma, tomahawk devolvería el intento vencido.
+// key: la clave en uso, o una nueva si el intento ya no se puede pagar (con la misma, tomahawk devolvería ese intento).
 export type PayState = { error: string | null; key?: string };
 
 // Todo se vuelve a validar aquí: el formulario se puede manipular.
@@ -21,6 +21,6 @@ export async function payTopUpAction(_prev: PayState, fd: FormData): Promise<Pay
   if (!/^[0-9a-f-]{36}$/i.test(key)) return { error: "Vuelve a elegir el medio de pago." };
   const jwt = (await cookies()).get(SESSION_COOKIE)?.value ?? "";
   const r = await startTopUp(jwt, parsed.amount, method as Method, key);
-  if ("error" in r) return { error: r.error, key: r.error === EXPIRED_ERROR ? crypto.randomUUID() : undefined };
+  if ("error" in r) return { error: r.error, key: r.error === EXPIRED_ERROR ? crypto.randomUUID() : key };
   redirect(r.url);
 }

@@ -20,13 +20,16 @@ export default async function PagoPage({ params }: { params: Promise<{ uuid: str
   const jwt = (await cookies()).get(SESSION_COOKIE)?.value ?? "";
   let intent: Intent | null = null;
   let status = 0;
-  try {
-    intent = await getIntent(jwt, uuid);
-  } catch (e) {
-    status = e instanceof PortalApiError ? e.status : 0;
-  }
+  // Un uuid mal formado o un 400 se tratan como pago inexistente, no como servicio caído.
+  if (!/^[0-9a-f-]{36}$/i.test(uuid)) status = 404;
+  else
+    try {
+      intent = await getIntent(jwt, uuid);
+    } catch (e) {
+      status = e instanceof PortalApiError ? e.status : 0;
+    }
   if (status === 401) redirect("/portal/ingresar");
-  if (!intent && status !== 404) redirect("/portal/mantencion");
+  if (!intent && status !== 404 && status !== 400) redirect("/portal/mantencion");
 
   const back = (
     <Link href="/portal/saldo" className={`inline-block rounded-xl bg-mufin-700 px-4 py-2.5 font-semibold text-white ${focus}`}>

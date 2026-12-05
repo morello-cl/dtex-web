@@ -26,6 +26,7 @@ export type Equipment = {
 
 const str = (v: unknown) => typeof v === "string";
 const optStr = (v: unknown) => v === null || str(v);
+const optDate = (v: unknown) => v === null || (str(v) && !Number.isNaN(Date.parse(v)));
 const optBool = (v: unknown) => v === null || v === undefined || typeof v === "boolean";
 const optHours = (v: unknown) => v === null || v === undefined || (typeof v === "number" && Number.isInteger(v) && v >= 0);
 
@@ -37,7 +38,8 @@ export async function getEquipment(jwt: string): Promise<Equipment[]> {
       (e) =>
         str(e?.uuid) &&
         str(e.tid) &&
-        [e.serial, e.brand, e.model, e.name, e.activated_at, e.app_version].every(optStr) &&
+        [e.serial, e.brand, e.model, e.name, e.app_version].every(optStr) &&
+        optDate(e.activated_at) &&
         (e.status === "active" || e.status === "inactive") &&
         optStr(e.branch?.name) &&
         (e.settings === null ||

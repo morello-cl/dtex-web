@@ -26,6 +26,8 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
     status = e instanceof PortalApiError ? e.status : 0;
   }
   if (status === 401) redirect("/portal/ingresar");
+  // Un cursor manipulado o vencido no tumba la página: se vuelve al inicio de los movimientos.
+  if (status === 400 && cursor) redirect("/portal/saldo");
   const header = (
     <header>
       <h1 className="text-2xl font-bold text-mufin-ink">Saldo Punto Sencillito</h1>
@@ -46,7 +48,13 @@ export default async function SaldoPage({ searchParams }: { searchParams: Promis
   const parsed = parseAmount(p.monto);
   const amount = parsed && "amount" in parsed ? parsed.amount : null;
   let methods: MethodQuote[] | null = null;
-  if (amount) methods = await getPaymentMethods(jwt, amount).catch(() => null);
+  let methodsStatus = 0;
+  if (amount)
+    methods = await getPaymentMethods(jwt, amount).catch((e) => {
+      methodsStatus = e instanceof PortalApiError ? e.status : 0;
+      return null;
+    });
+  if (methodsStatus === 401) redirect("/portal/ingresar");
 
   return (
     <div className="space-y-6">
