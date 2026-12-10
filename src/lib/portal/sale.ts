@@ -34,6 +34,8 @@ export type SaleDetail = {
   } | null;
   equipment: { uuid: string; tid: string };
   cashier_code: string | null;
+  // Pago de cuenta Sencillito con tarjeta (§6). Opcional mientras tomahawk no lo publique en prod.
+  sencillito?: { debt: number; fee: number; fee_tax: number } | null;
 };
 
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
@@ -125,8 +127,21 @@ export function buildSale(s: SaleDetail) {
     sii = { ...m, steps, trackId: d.sii.track_id, sentAt: d.sii.sent_at && dateTime.format(new Date(d.sii.sent_at)), message: d.sii.message };
   }
 
+  // Un desglose que no suma o con forma rara se oculta: no vale mandar la venta a mantención por él.
+  const sc = s.sencillito;
+  const sencillito =
+    sc && [sc.debt, sc.fee, sc.fee_tax].every(num) && sc.debt + sc.fee + sc.fee_tax === a.total
+      ? [
+          { label: "Monto de la cuenta", value: formatClp(sc.debt) },
+          { label: "Comisión", value: formatClp(sc.fee) },
+          { label: "IVA de la comisión", value: formatClp(sc.fee_tax) },
+          { label: "Total pagado", value: formatClp(a.total), strong: true },
+        ]
+      : null;
+
   return {
     sii,
+    sencillito,
     // Solo si tomahawk confirma que hay XML; la descarga pasa por /portal/ventas/{uuid}/xml.
     xmlHref: d.xml_available ? `/portal/ventas/${encodeURIComponent(s.uuid)}/xml` : null,
     total: formatClp(a.total + a.tip),

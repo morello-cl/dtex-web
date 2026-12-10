@@ -145,3 +145,17 @@ VirtualPos (Nexgo N86 Pro) y Kushki (Sunmi P3 — el mismo que ya se arrienda en
 - Casos y clientes reales (con autorización) para volver a mostrar prueba social.
 - Captura real de la app para el hero (ver Mockups visuales).
 - El brand pack incluye `DTEX-APP1.svg` (ícono vectorial real). `DTEX-A.svg` (wordmark) es raster embebido, por eso el wordmark del sitio es WebP.
+
+## Saldo Sencillito en el portal (oculto)
+
+- `/portal/saldo` (saldo, movimientos y carga) y `/portal/saldo/pago/[uuid]`
+  (vuelta del pago). No están en el menú ni en `/changelog`, y tienen noindex.
+- Solo las ven los comercios cuyo UUID está en `PORTAL_KUSHKI_MERCHANTS`
+  (separados por coma); al resto, y si la variable no existe, `notFound()`.
+- Tomahawk calcula recargos y totales, crea el checkout de Kushki o Mercado
+  Pago y acredita por webhook. La web solo muestra y redirige, y valida que la
+  URL de checkout sea `https` y del dominio del medio.
+- El estado de la vuelta se consulta siempre a Tomahawk; un pago aprobado en
+  UAT se rotula «Pago de prueba: no se acreditó saldo».
+- Contrato: `docs/portal/contratos.md` §8. Diseño:
+  `docs/superpowers/specs/2026-11-25-portal-kushki-design.md`.

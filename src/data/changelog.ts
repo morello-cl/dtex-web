@@ -23,6 +23,23 @@ export type Release = {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "0.24.0",
+    date: "2026-12-05",
+    summary: "Tus equipos en el portal y el detalle de los pagos de cuentas Sencillito.",
+    changes: [
+      {
+        type: "added",
+        description:
+          "Nueva sección Equipos en el menú: ves cada equipo con su sucursal, número de serie y versión de la app, y cómo está configurada la caja y la jornada.",
+      },
+      {
+        type: "added",
+        description:
+          "En el detalle de una venta que fue el pago de una cuenta Sencillito con tarjeta, ahora ves cuánto fue la cuenta, la comisión y su IVA.",
+      },
+    ],
+  },
+  {
     version: "0.23.1",
     date: "2026-11-23",
     summary: "El portal responde al instante cuando cambias de sección.",
