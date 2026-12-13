@@ -41,8 +41,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Claude Code config local (personal, no compartir)
-/.claude/
+# Claude Code: la config del proyecto (hooks, skills, agentes) va al repo; la personal no
+/.claude/settings.local.json
 
 # Brainstorming y ledgers de superpowers
 /.superpowers/
