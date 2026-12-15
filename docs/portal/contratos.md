@@ -448,3 +448,140 @@ equipos del comercio de la sesión.
 - `session_max_hours`: 0 significa sin límite.
 - Última conexión: tomahawk no la registra hoy, así que no se incluye. Si se
   quiere, es un cambio aparte.
+
+## 10. Link de pago TUU (deuda de cobranza)
+
+Diseño: `docs/superpowers/specs/2026-12-14-tuu-link-pago-design.md`.
+Estado: aprobado por Marco (2026-12-14), por construir en tomahawk.
+
+### Decisiones
+
+- MUFIN absorbe la comisión de TUU: el comercio paga exactamente el total de la
+  solicitud, sin recargo.
+- Por ahora se usan las credenciales de prueba de TUU (`TUU_ENV=test`).
+- Las pruebas se hacen con el comercio MUFIN, que primero hay que agregar a
+  cobranza.
+
+### Solicitud de pago
+
+Una solicitud por cobro, con UUID v4 propio. Al crearla se congelan:
+
+- los meses pendientes;
+- las cuotas vencidas;
+- el total.
+
+Vence a los 7 días por defecto; al crearla se puede elegir de 1 a 30.
+
+Estados:
+
+| Estado | Cuándo |
+|---|---|
+| `pending` | Vigente, esperando el pago |
+| `paid` | TUU confirmó el pago |
+| `expired` | Pasó `expires_at` sin pagarse |
+| `canceled` | Se anuló: ver abajo |
+
+Hay a lo más una `pending` por cliente. Una solicitud se anula sola
+(`canceled`) cuando:
+
+- se crea otra para el mismo cliente;
+- alguno de sus meses o cuotas se paga por otra vía;
+- el cliente pasa a baja.
+
+Forma de la solicitud (PayRequest):
+
+```jsonc
+// PayRequest (lo que ve cobranza)
+{ "id": "uuid", "url": "https://dtex.cl/pay/<uuid>", "status": "pending"|"paid"|"expired"|"canceled",
+  "months": ["YYYY-MM"], "months_text": "Oct-2026, Nov-2026 y Dic-2026" | null,
+  "installments": [{ "id", "product", "number", "of", "amount" }],
+  "total": 53970, "expires_at": ISO, "created_at": ISO, "created_by": Person | null,
+  "paid_at": ISO | null, "canceled_reason": "replaced"|"paid_elsewhere"|"dropped"|"manual" | null,
+  "payment": { "transaction_id": W, "invoice": Invoice | null } | null, "environment": "test"|"prod" }
+```
+
+### Endpoints de cobranza
+
+Usan la sesión de cobranza y su alcance por dist.
+
+| Método y ruta | Body / query | Éxito | Errores |
+|---|---|---|---|
+| `POST /api/cobranza/v1/customers/:id/pay_requests` | `{ expires_in_days?: 1..30, idempotency_key }` | 201 PayRequest | 400 `field`; 409 `NO_DEBT`; 409 `CONFLICT` con `reason: "CUSTOMER_DROPPED"`; 403 `TUU_TEST_ONLY`; 503 `NOT_CONFIGURED` (falta `TUU_ENV`) |
+| `GET /api/cobranza/v1/customers/:id/pay_requests` | `page`, `page_size` | 200 lista paginada de PayRequest, de la más nueva a la más vieja | |
+| `POST /api/cobranza/v1/pay_requests/:uuid/cancel` | — | 200 PayRequest (`canceled_reason: "manual"`) | 409 `NOT_PENDING` |
+
+- `expires_in_days` es 7 si no viene.
+- `months_text` usa el formato de cobranza («Oct-2026, Nov-2026 y Dic-2026»)
+  y es `null` si la solicitud solo tiene cuotas.
+- `installments` trae solo cuotas vencidas de facturas a crédito. Las cuotas de
+  equipo (`billing_installments`) no entran, porque cobranza no puede marcarlas
+  pagadas.
+- `TUU_TEST_ONLY`: en modo prueba solo se pueden crear solicitudes para los
+  clientes de `TUU_TEST_CLIENTS`.
+- `GET /customers/:id` suma `pay_request: PayRequest | null`, que es la
+  solicitud `pending` vigente.
+- Las plantillas de WhatsApp aceptan la variable del link vigente. Si no hay
+  solicitud vigente, la línea del link se omite.
+
+### Endpoints públicos
+
+Sin sesión. Tomahawk limita a 30 consultas por minuto y 300 por hora por IP: 429 `TOO_MANY_REQUESTS` con `Retry-After`.
+Las llamadas salen del servidor web, no del navegador. Para que el límite cuente
+la IP del comercio y no la del servidor, la web envía `x-dtex-web-key` (secreto
+compartido, `PAY_WEB_KEY` en Vercel y en Tomahawk) y `x-client-ip`. Tomahawk usa
+`x-client-ip` solo si la llave coincide; si no, cuenta la IP de la conexión.
+
+| Método y ruta | Body | Éxito | Errores |
+|---|---|---|---|
+| `GET /api/pay/v1/requests/:uuid` | — | 200 PublicRequest | 404 `NOT_FOUND` (también si no existe) |
+| `POST /api/pay/v1/requests/:uuid/intents` | `{ idempotency_key }` | 201 `{ intent_id, checkout_url }` (200 si la clave se repite) | 404; 409 `REQUEST_NOT_PAYABLE`; 502 `TUU_REJECTED` (TUU rechazó la solicitud); 502 `TUU_UNAVAILABLE` (TUU no respondió) |
+| `GET /api/pay/v1/requests/:uuid/intents/:intent_id` | — | 200 `{ status: "created"\|"pending"\|"completed"\|"failed"\|"canceled"\|"needs_review", environment, registered: bool }` | 404 |
+
+```jsonc
+// PublicRequest: sin RUT, teléfono ni correo
+{ "status", "merchant_name", "months", "months_text", "installments": [{ "product", "number", "of", "amount" }],
+  "total", "expires_at", "paid_at", "receipt": { "transaction_id", "invoice_folio" } | null, "environment" }
+```
+
+- El intent reutiliza uno `pending` de menos de 30 minutos. Si no hay, crea uno
+  nuevo. `intent_id` es UUID v4; en TUU, `x_reference` son sus primeros 26
+  hex (TUU acepta como máximo 26 caracteres).
+- `checkout_url` es `https` y del dominio de pago de TUU: en integración
+  `https://payment.haulmer.dev/secure/payment-intent/<id>`; producción por
+  confirmar (probablemente `payment.haulmer.com`). La web rechaza cualquier
+  otro host. TUU responde la URL en texto plano.
+- La vuelta trae en la query `x_result`, `x_message` y otros campos de TUU. La
+  web los ignora y consulta siempre `GET …/intents/:intent_id`. Un rechazo de
+  validación de TUU nunca llega a la vuelta: Tomahawk responde 502 al crear el
+  intent.
+- Tomahawk arma `x_url_complete` y `x_url_cancel` como
+  `<PAY_PUBLIC_BASE>/<uuid>/status/<intent_id>`, con prod
+  `https://dtex.cl/pay`. La web no las envía.
+
+### Webhook de TUU
+
+`POST /api/dtex/payments/tuu/v1/webhooks` es el `x_url_callback` y lo llama TUU.
+
+- Verifica `x_signature` (HMAC-SHA256 con la llave secreta) y es idempotente.
+- Con `completed`:
+  - registra los pagos de la solicitud con forma de pago «Tarjeta (TUU)» y
+    `transaction_number` = la transacción de TUU;
+  - emite la factura automática por concepto;
+  - deja la solicitud en `paid`;
+  - en la bitácora deja `user: null` y origen «link de pago TUU».
+- Si la solicitud ya no estaba `pending` o algún mes ya estaba pagado:
+  - registra solo lo pendiente;
+  - marca el intent `needs_review`, que aparece en Alertas de cobranza;
+  - nunca registra dos veces un mes.
+
+### Modo prueba (`TUU_ENV=test`)
+
+- Registra los pagos igual que en producción (Marco: «generar pagos para el
+  comercio MUFIN»).
+- **No emite factura al SII.** Un pago de prueba no es dinero real.
+- Responde con `environment: "test"`, y la web y cobranza lo rotulan «Pago de
+  prueba».
+- Tarjetas de prueba de TUU (solo integración): VISA 4051 8856 0044 6623
+  aprobada; AMEX 3700 0000 0002 032 aprobada; MASTERCARD 5186 0595 5959 0568
+  rechazada.
+- `PAY_PUBLIC_BASE` en dev también es `https://dtex.cl/pay`.
